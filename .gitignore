@@ -1,0 +1,12 @@
+.venv/
+.idea/
+__pycache__/
+data/
+smoke/
+results_smoke*/
+*.pt
+*.log
+*.tmp
+*.aux
+*.out
+report/main.pdf
