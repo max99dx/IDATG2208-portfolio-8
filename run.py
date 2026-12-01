@@ -11,7 +11,7 @@ os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 import torch
 from torch.nn import functional as F
 
-from data import load, stratified_indices
+from data import load, stratified_indices, test_conditions
 from model import SmallCNN
 
 BATCH = 256
@@ -122,7 +122,7 @@ def main():
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cuda.matmul.allow_tf32 = False
     train, val, (test_x, test_y), _ = tensors("cifar10", args.train_size, args.val_size, args.test_size)
-    test_x = test_x.to(device, memory_format=torch.channels_last)
+    conditions = test_conditions(test_x)
     test_y = test_y.to(device)
     measurements, checks = [], []
     for name in args.models:
@@ -130,11 +130,14 @@ def main():
         model = SmallCNN(train[0].shape[1], name).to(device, memory_format=torch.channels_last)
         fit(model, train, val, args.epochs, device)
         run_id = {"dataset": "cifar10", "model": name, "seed": SEED}
-        scores = logits(model, test_x)
-        accuracy = scores.argmax(1).eq(test_y).float().mean().item()
-        measurements.append({**run_id, "condition": "clean", "accuracy": accuracy})
-        checks.extend({**run_id, **row} for row in invariance_checks(model, test_x))
-        print(f"{name} clean test accuracy: {accuracy:.1%}")
+        clean = conditions["clean"].to(device, memory_format=torch.channels_last)
+        checks.extend({**run_id, **row} for row in invariance_checks(model, clean))
+        for condition, images in conditions.items():
+            scores = logits(model, images.to(device, memory_format=torch.channels_last))
+            accuracy = scores.argmax(1).eq(test_y).float().mean().item()
+            measurements.append({**run_id, "condition": condition, "accuracy": accuracy})
+            if condition == "clean":
+                print(f"{name} clean test accuracy: {accuracy:.1%}")
     args.out.mkdir(exist_ok=True, parents=True)
     write_rows(args.out / "metrics.csv", measurements)
     write_rows(args.out / "invariance.csv", checks)

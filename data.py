@@ -31,3 +31,19 @@ def stratified_indices(y, total, seed):
         groups.append(rows[order[:per_class]])
     merged = torch.cat(groups)
     return merged[torch.randperm(len(merged), generator=rng)]
+
+
+def test_conditions(x):
+    """Change the same clean images under each brightness and contrast setting."""
+    conditions = {"clean": x}
+    for factor in (0.35, 0.65, 1.35, 1.75):
+        name = f"contrast:{factor:g}"
+        adjusted = factor * (x - 0.5) + 0.5
+        conditions[name] = adjusted
+        conditions[f"clipped_{name}"] = adjusted.clamp(0, 1)
+    for offset in (-0.4, -0.2, 0.2, 0.4):
+        name = f"brightness:{offset:g}"
+        adjusted = x + offset
+        conditions[name] = adjusted
+        conditions[f"clipped_{name}"] = adjusted.clamp(0, 1)
+    return conditions

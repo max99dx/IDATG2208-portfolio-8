@@ -21,4 +21,6 @@ To try one training epoch on a small CIFAR-10 sample, run the following command.
 
 The first run downloads CIFAR-10. For both the baseline CNN and SEqSI, the epoch with the lowest validation loss is used to measure test accuracy in `smoke/metrics.csv`.
 
+Each model sees the same test images under 17 conditions. Alongside the clean images, the experiment changes brightness by adding a constant or adjusts contrast around 0.5. Each change is tested twice. Rows starting with `clipped_` limit pixel values to the range from 0 to 1.
+
 SEqSI subtracts the mean from each first-layer filter and uses no biases. In `smoke/invariance.csv`, `agreement` is the fraction of images that keep their predicted label after a global lighting change. For an unclipped change `a*x + b` with positive `a`, SEqSI's output scores should equal `a` times the original scores, up to rounding. The baseline provides a comparison. [SEqSI paper](https://openreview.net/pdf/ae9f33537b74e3e6ac20b684768c77b22dc5c0bc.pdf)
