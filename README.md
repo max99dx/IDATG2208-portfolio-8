@@ -19,4 +19,6 @@ To try one training epoch on a small CIFAR-10 sample, run the following command.
 .\.venv\Scripts\python.exe run.py --epochs 1 --train-size 200 --val-size 100 --test-size 100 --out smoke
 ```
 
-The first run downloads CIFAR-10. The model is selected by validation loss. Its accuracy on the separate test set is saved in `smoke/metrics.csv`.
+The first run downloads CIFAR-10. For both the baseline CNN and SEqSI, the epoch with the lowest validation loss is used to measure test accuracy in `smoke/metrics.csv`.
+
+SEqSI subtracts the mean from each first-layer filter and uses no biases. In `smoke/invariance.csv`, `agreement` is the fraction of images that keep their predicted label after a global lighting change. For an unclipped change `a*x + b` with positive `a`, SEqSI's output scores should equal `a` times the original scores, up to rounding. The baseline provides a comparison. [SEqSI paper](https://openreview.net/pdf/ae9f33537b74e3e6ac20b684768c77b22dc5c0bc.pdf)

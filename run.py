@@ -41,6 +41,24 @@ def logits(model, images):
     return torch.cat([model(batch) for batch in images.split(BATCH)])
 
 
+def invariance_checks(model, images):
+    """Compare f(a*x+b) with a*f(x) before rounding or clipping the pixels."""
+    images = images[:512]
+    original = logits(model, images)
+    rows = []
+    for scale, shift in ((1.0, 0.3), (0.6, 0.0), (1.7, -0.23)):
+        changed = logits(model, scale * images + shift)
+        same_label = changed.argmax(1).eq(original.argmax(1))
+        unit_error = (F.normalize(changed, dim=1) - F.normalize(original, dim=1)).abs()
+        rows.append({
+            "scale": scale, "shift": shift,
+            "max_logit_error": (changed - scale * original).abs().max().item(),
+            "max_unit_error": unit_error.max().item(),
+            "agreement": same_label.float().mean().item(),
+        })
+    return rows
+
+
 def fit(model, fit_set, val_set, epochs, device):
     train_x, train_y = (part.to(device) for part in fit_set)
     val_x = val_set[0].to(device).float() / 255
@@ -87,6 +105,7 @@ def main():
     parser.add_argument("--val-size", type=int, default=2000)
     parser.add_argument("--test-size", type=int, default=2000)
     parser.add_argument("--epochs", type=int, default=8)
+    parser.add_argument("--models", nargs="+", choices=["cnn", "seqsi"], default=["cnn", "seqsi"])
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results")
     args = parser.parse_args()
@@ -103,15 +122,22 @@ def main():
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cuda.matmul.allow_tf32 = False
     train, val, (test_x, test_y), _ = tensors("cifar10", args.train_size, args.val_size, args.test_size)
-    torch.manual_seed(SEED)
-    model = SmallCNN(train[0].shape[1]).to(device, memory_format=torch.channels_last)
-    fit(model, train, val, args.epochs, device)
-    scores = logits(model, test_x.to(device, memory_format=torch.channels_last))
-    accuracy = scores.argmax(1).eq(test_y.to(device)).float().mean().item()
+    test_x = test_x.to(device, memory_format=torch.channels_last)
+    test_y = test_y.to(device)
+    measurements, checks = [], []
+    for name in args.models:
+        torch.manual_seed(SEED)
+        model = SmallCNN(train[0].shape[1], name).to(device, memory_format=torch.channels_last)
+        fit(model, train, val, args.epochs, device)
+        run_id = {"dataset": "cifar10", "model": name, "seed": SEED}
+        scores = logits(model, test_x)
+        accuracy = scores.argmax(1).eq(test_y).float().mean().item()
+        measurements.append({**run_id, "condition": "clean", "accuracy": accuracy})
+        checks.extend({**run_id, **row} for row in invariance_checks(model, test_x))
+        print(f"{name} clean test accuracy: {accuracy:.1%}")
     args.out.mkdir(exist_ok=True, parents=True)
-    row = {"dataset": "cifar10", "model": "cnn", "seed": SEED, "condition": "clean", "accuracy": accuracy}
-    write_rows(args.out / "metrics.csv", [row])
-    print(f"Clean test accuracy: {accuracy:.1%}")
+    write_rows(args.out / "metrics.csv", measurements)
+    write_rows(args.out / "invariance.csv", checks)
 
 
 if __name__ == "__main__":
