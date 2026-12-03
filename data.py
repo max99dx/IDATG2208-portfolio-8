@@ -1,4 +1,4 @@
-"""Load CIFAR-10 and sample the same number of images from each class."""
+"""Load CIFAR-10 or Fashion-MNIST and sample an equal number from each class."""
 
 from pathlib import Path
 
@@ -10,10 +10,14 @@ DATA = Path(__file__).resolve().parent / "data"
 
 def load(dataset, train):
     """Return images in channel-first order and their integer labels."""
-    if dataset != "cifar10":
+    if dataset == "cifar10":
+        split = datasets.CIFAR10(str(DATA), train=train, download=True)
+        pixels = torch.as_tensor(split.data).permute(0, 3, 1, 2)
+    elif dataset == "fashion":
+        split = datasets.FashionMNIST(str(DATA), train=train, download=True)
+        pixels = torch.as_tensor(split.data).unsqueeze(1)
+    else:
         raise ValueError(f"Unsupported dataset: {dataset}")
-    split = datasets.CIFAR10(str(DATA), train=train, download=True)
-    pixels = torch.as_tensor(split.data).permute(0, 3, 1, 2)
     return pixels.contiguous(), torch.as_tensor(split.targets, dtype=torch.long)
 
 

@@ -1,4 +1,4 @@
-"""Train a CIFAR-10 classifier and evaluate it on held-out images."""
+"""Train image classifiers on CIFAR-10 and Fashion-MNIST and evaluate them on held-out images."""
 
 import argparse
 import csv
@@ -99,12 +99,34 @@ def write_rows(path, rows):
     temp.replace(path)
 
 
+def run_dataset(dataset, args, device):
+    train, val, (test_x, test_y), _ = tensors(dataset, args.train_size, args.val_size, args.test_size)
+    conditions = test_conditions(test_x)
+    test_y = test_y.to(device)
+    measurements, checks = [], []
+    for name in args.models:
+        torch.manual_seed(SEED)
+        model = SmallCNN(train[0].shape[1], name).to(device, memory_format=torch.channels_last)
+        fit(model, train, val, args.epochs, device)
+        run_id = {"dataset": dataset, "model": name, "seed": SEED}
+        clean = conditions["clean"].to(device, memory_format=torch.channels_last)
+        checks.extend({**run_id, **row} for row in invariance_checks(model, clean))
+        for condition, images in conditions.items():
+            scores = logits(model, images.to(device, memory_format=torch.channels_last))
+            accuracy = scores.argmax(1).eq(test_y).float().mean().item()
+            measurements.append({**run_id, "condition": condition, "accuracy": accuracy})
+            if condition == "clean":
+                print(f"{dataset} {name} clean test accuracy: {accuracy:.1%}")
+    return measurements, checks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train-size", type=int, default=12000)
     parser.add_argument("--val-size", type=int, default=2000)
     parser.add_argument("--test-size", type=int, default=2000)
     parser.add_argument("--epochs", type=int, default=8)
+    parser.add_argument("--datasets", nargs="+", choices=["cifar10", "fashion"], default=["cifar10", "fashion"])
     parser.add_argument("--models", nargs="+", choices=["cnn", "seqsi"], default=["cnn", "seqsi"])
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results")
@@ -121,23 +143,11 @@ def main():
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cuda.matmul.allow_tf32 = False
-    train, val, (test_x, test_y), _ = tensors("cifar10", args.train_size, args.val_size, args.test_size)
-    conditions = test_conditions(test_x)
-    test_y = test_y.to(device)
     measurements, checks = [], []
-    for name in args.models:
-        torch.manual_seed(SEED)
-        model = SmallCNN(train[0].shape[1], name).to(device, memory_format=torch.channels_last)
-        fit(model, train, val, args.epochs, device)
-        run_id = {"dataset": "cifar10", "model": name, "seed": SEED}
-        clean = conditions["clean"].to(device, memory_format=torch.channels_last)
-        checks.extend({**run_id, **row} for row in invariance_checks(model, clean))
-        for condition, images in conditions.items():
-            scores = logits(model, images.to(device, memory_format=torch.channels_last))
-            accuracy = scores.argmax(1).eq(test_y).float().mean().item()
-            measurements.append({**run_id, "condition": condition, "accuracy": accuracy})
-            if condition == "clean":
-                print(f"{name} clean test accuracy: {accuracy:.1%}")
+    for dataset in args.datasets:
+        dataset_metrics, dataset_checks = run_dataset(dataset, args, device)
+        measurements.extend(dataset_metrics)
+        checks.extend(dataset_checks)
     args.out.mkdir(exist_ok=True, parents=True)
     write_rows(args.out / "metrics.csv", measurements)
     write_rows(args.out / "invariance.csv", checks)
