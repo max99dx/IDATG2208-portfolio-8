@@ -15,7 +15,7 @@ from data import load, stratified_indices, test_conditions
 from model import SmallCNN
 
 BATCH = 256
-SEED = 42
+SEEDS = (42, 43, 44, 45, 46)
 
 
 def tensors(dataset, n_train, n_val, n_test):
@@ -59,13 +59,13 @@ def invariance_checks(model, images):
     return rows
 
 
-def fit(model, fit_set, val_set, epochs, device):
+def fit(model, fit_set, val_set, epochs, device, seed=SEEDS[0]):
     train_x, train_y = (part.to(device) for part in fit_set)
     val_x = val_set[0].to(device).float() / 255
     val_y = val_set[1].to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.003, weight_decay=0.001)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
-    shuffle = torch.Generator().manual_seed(SEED + 1000)
+    shuffle = torch.Generator().manual_seed(seed + 1000)
     best_loss = float("inf")
     best_state = None
     for epoch in range(1, epochs + 1):
@@ -101,22 +101,25 @@ def write_rows(path, rows):
 
 def run_dataset(dataset, args, device):
     train, val, (test_x, test_y), _ = tensors(dataset, args.train_size, args.val_size, args.test_size)
-    conditions = test_conditions(test_x)
+    conditions = {
+        name: images.to(device, memory_format=torch.channels_last)
+        for name, images in test_conditions(test_x).items()
+    }
     test_y = test_y.to(device)
     measurements, checks = [], []
     for name in args.models:
-        torch.manual_seed(SEED)
-        model = SmallCNN(train[0].shape[1], name).to(device, memory_format=torch.channels_last)
-        fit(model, train, val, args.epochs, device)
-        run_id = {"dataset": dataset, "model": name, "seed": SEED}
-        clean = conditions["clean"].to(device, memory_format=torch.channels_last)
-        checks.extend({**run_id, **row} for row in invariance_checks(model, clean))
-        for condition, images in conditions.items():
-            scores = logits(model, images.to(device, memory_format=torch.channels_last))
-            accuracy = scores.argmax(1).eq(test_y).float().mean().item()
-            measurements.append({**run_id, "condition": condition, "accuracy": accuracy})
-            if condition == "clean":
-                print(f"{dataset} {name} clean test accuracy: {accuracy:.1%}")
+        for seed in args.seeds:
+            torch.manual_seed(seed)
+            model = SmallCNN(train[0].shape[1], name).to(device, memory_format=torch.channels_last)
+            fit(model, train, val, args.epochs, device, seed)
+            run_id = {"dataset": dataset, "model": name, "seed": seed}
+            checks.extend({**run_id, **row} for row in invariance_checks(model, conditions["clean"]))
+            for condition, images in conditions.items():
+                scores = logits(model, images)
+                accuracy = scores.argmax(1).eq(test_y).float().mean().item()
+                measurements.append({**run_id, "condition": condition, "accuracy": accuracy})
+                if condition == "clean":
+                    print(f"{dataset} {name} seed {seed} clean test accuracy: {accuracy:.1%}")
     return measurements, checks
 
 
@@ -126,11 +129,16 @@ def main():
     parser.add_argument("--val-size", type=int, default=2000)
     parser.add_argument("--test-size", type=int, default=2000)
     parser.add_argument("--epochs", type=int, default=8)
+    parser.add_argument("--seeds", type=int, nargs="+", default=SEEDS)
     parser.add_argument("--datasets", nargs="+", choices=["cifar10", "fashion"], default=["cifar10", "fashion"])
     parser.add_argument("--models", nargs="+", choices=["cnn", "seqsi"], default=["cnn", "seqsi"])
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results")
     args = parser.parse_args()
+    for option in ("datasets", "models", "seeds"):
+        values = getattr(args, option)
+        if len(set(values)) != len(values):
+            parser.error(f"Give each --{option} value only once.")
     if min(args.train_size, args.val_size, args.test_size, args.epochs) < 1:
         parser.error("Use positive subset sizes and at least one epoch.")
     if (args.train_size + args.val_size) % 10 or args.test_size % 10:
