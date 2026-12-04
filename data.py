@@ -1,12 +1,106 @@
 """Load CIFAR-10 or Fashion-MNIST and sample an equal number from each class."""
 
+from hashlib import file_digest
+from io import BytesIO
 from pathlib import Path
+import shutil
+import tarfile
+from tempfile import TemporaryDirectory
+from urllib.request import Request, urlopen
 
+import numpy as np
+from PIL import Image
 import torch
 from torchvision import datasets
 from torchvision.transforms.functional import gaussian_blur
 
 DATA = Path(__file__).resolve().parent / "data"
+
+
+CIFAR_C_URL = "https://zenodo.org/records/2535967/files/CIFAR-10-C.tar?download=1"
+CIFAR_C_HASHES = {
+    "jpeg_compression.npy": "60bd735b9bba513df1f22adc460942de6ef03f9e5870340464db1fc7e6331d51",
+    "labels.npy": "e6d972b1238665d8ef54aae5affe8e292dda1eb88a6840bf0f5988cdb649da7b",
+}
+
+
+def _sha256(path):
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
+def _fetch_range(start, size):
+    end = start + size - 1
+    request = Request(f"{CIFAR_C_URL}&offset={start}", headers={"Range": f"bytes={start}-{end}"})
+    response = urlopen(request, timeout=60)
+    if response.status != 206 or not response.headers.get("Content-Range", "").startswith(f"bytes {start}-{end}/"):
+        response.close()
+        raise RuntimeError(f"The archive server did not return bytes {start} through {end}.")
+    return response
+
+
+def fetch_cifar_c(data):
+    """Cache the two verified NumPy files without downloading the whole archive."""
+    folder = data / "CIFAR-10-C"
+    folder.mkdir(parents=True, exist_ok=True)
+    pending = {f"CIFAR-10-C/{name}": name for name, digest in CIFAR_C_HASHES.items()
+               if not (folder / name).is_file() or _sha256(folder / name) != digest}
+    offset = 0
+    while pending:
+        with _fetch_range(offset, 512) as response:
+            member = tarfile.TarInfo.frombuf(response.read(), "utf-8", "strict")
+        if member.name in pending:
+            name = pending.pop(member.name)
+            if not member.isfile() or member.size <= 0:
+                raise ValueError(f"Expected a regular file for {name}.")
+            with TemporaryDirectory(dir=folder) as temp:
+                path = Path(temp) / name
+                with _fetch_range(offset + 512, member.size) as response, path.open("wb") as out:
+                    shutil.copyfileobj(response, out, length=1024 * 1024)
+                if path.stat().st_size != member.size or _sha256(path) != CIFAR_C_HASHES[name]:
+                    raise ValueError(f"Invalid CIFAR-10-C download for {name}.")
+                path.replace(folder / name)
+        offset += 512 + ((member.size + 511) // 512) * 512
+
+
+def cifar_c(indices, labels):
+    """Read the selected official CIFAR-10-C JPEG images at severities 1, 3 and 5."""
+    fetch_cifar_c(DATA)
+    folder = DATA / "CIFAR-10-C"
+    images = np.load(folder / "jpeg_compression.npy", mmap_mode="r")
+    targets = np.load(folder / "labels.npy", mmap_mode="r")
+    clean_rows = indices.cpu().numpy()
+    clean_labels = labels.cpu().numpy()
+    if np.any((clean_rows < 0) | (clean_rows >= 10000)):
+        raise ValueError("Expected indices from the 10,000 clean CIFAR-10 test images.")
+    for severity in (1, 3, 5):
+        rows = clean_rows + (severity - 1) * 10000
+        if not np.array_equal(targets[rows], clean_labels):
+            raise ValueError(f"CIFAR-10-C labels differ from the clean labels at severity {severity}.")
+        yield torch.from_numpy(images[rows]).permute(0, 3, 1, 2).float() / 255
+
+
+def reencode_jpeg(x, quality):
+    """Compress and decode a batch of clean RGB or grayscale images with Pillow."""
+    images = x.mul(255).round().byte().permute(0, 2, 3, 1).cpu().numpy()
+    outputs = []
+    for image in images:
+        pixels = image[:, :, 0] if image.shape[2] == 1 else image
+        with BytesIO() as buffer:
+            Image.fromarray(pixels).save(buffer, format="JPEG", quality=quality)
+            buffer.seek(0)
+            with Image.open(buffer) as decoded:
+                outputs.append(np.array(decoded))
+    pixels = torch.from_numpy(np.stack(outputs))
+    return (pixels.unsqueeze(1) if pixels.ndim == 3 else pixels.permute(0, 3, 1, 2)).float() / 255
+
+
+def jpeg_conditions(dataset, x, labels, indices, local_jpeg=False):
+    if dataset == "cifar10" and not local_jpeg:
+        batches = cifar_c(indices, labels)
+    else:
+        batches = (reencode_jpeg(x, quality) for quality in (65, 30, 10))
+    return {f"jpeg:{level}": pixels for level, pixels in enumerate(batches, start=1)}
 
 
 def load(dataset, train):

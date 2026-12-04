@@ -11,7 +11,7 @@ os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 import torch
 from torch.nn import functional as F
 
-from data import load, stratified_indices, test_conditions
+from data import jpeg_conditions, load, stratified_indices, test_conditions
 from model import SmallCNN
 
 BATCH = 256
@@ -100,10 +100,12 @@ def write_rows(path, rows):
 
 
 def run_dataset(dataset, args, device):
-    train, val, (test_x, test_y), _ = tensors(dataset, args.train_size, args.val_size, args.test_size)
+    train, val, (test_x, test_y), indices = tensors(dataset, args.train_size, args.val_size, args.test_size)
+    conditions = test_conditions(test_x)
+    conditions.update(jpeg_conditions(dataset, test_x, test_y, indices, args.local_jpeg))
     conditions = {
         name: images.to(device, memory_format=torch.channels_last)
-        for name, images in test_conditions(test_x).items()
+        for name, images in conditions.items()
     }
     test_y = test_y.to(device)
     measurements, checks = [], []
@@ -134,7 +136,10 @@ def main():
     parser.add_argument("--models", nargs="+", choices=["cnn", "seqsi"], default=["cnn", "seqsi"])
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results")
+    parser.add_argument("--local-jpeg", action="store_true", help="Encode CIFAR images locally for a quick test")
     args = parser.parse_args()
+    if args.local_jpeg and "cifar10" in args.datasets and args.out.resolve() == Path(__file__).resolve().parent / "results":
+        parser.error("Choose a separate --out folder for the local CIFAR JPEG test.")
     for option in ("datasets", "models", "seeds"):
         values = getattr(args, option)
         if len(set(values)) != len(values):
