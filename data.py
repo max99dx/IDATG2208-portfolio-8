@@ -4,6 +4,7 @@ from pathlib import Path
 
 import torch
 from torchvision import datasets
+from torchvision.transforms.functional import gaussian_blur
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -38,7 +39,7 @@ def stratified_indices(y, total, seed):
 
 
 def test_conditions(x):
-    """Change the same clean images under each brightness and contrast setting."""
+    """Apply each test condition to the same original images in the same order."""
     conditions = {"clean": x}
     for factor in (0.35, 0.65, 1.35, 1.75):
         name = f"contrast:{factor:g}"
@@ -50,4 +51,11 @@ def test_conditions(x):
         adjusted = x + offset
         conditions[name] = adjusted
         conditions[f"clipped_{name}"] = adjusted.clamp(0, 1)
+    # Reuse one noise pattern so that only its strength changes between levels.
+    noise = torch.randn(x.shape, dtype=x.dtype, generator=torch.Generator().manual_seed(280)).to(x.device)
+    levels = ((0.75, 0.04, 0.5), (0.45, 0.10, 1.0), (0.20, 0.20, 2.0))
+    for level, (gamma, noise_std, blur_sigma) in enumerate(levels, start=1):
+        conditions[f"gamma:{level}"] = x.pow(gamma)
+        conditions[f"noise:{level}"] = (x + noise_std * noise).clamp(0, 1)
+        conditions[f"blur:{level}"] = gaussian_blur(x, [9, 9], [blur_sigma, blur_sigma])
     return conditions
