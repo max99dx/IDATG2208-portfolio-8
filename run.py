@@ -41,6 +41,21 @@ def logits(model, images):
     return torch.cat([model(batch) for batch in images.split(BATCH)])
 
 
+def metrics(scores, labels):
+    """Measure accuracy, mean top-class confidence and 15-bin calibration error."""
+    confidence, predicted = scores.softmax(dim=1).max(dim=1)
+    correct = predicted.eq(labels).float()
+    bins = (confidence * 15).long().clamp(max=14)
+    # The sum within a bin includes its sample count as a weight.
+    gap = correct - confidence
+    errors = torch.stack([gap[bins == i].sum().abs() for i in range(15)])
+    return {
+        "accuracy": correct.mean().item(),
+        "confidence": confidence.mean().item(),
+        "ece": (errors.sum() / labels.numel()).item(),
+    }
+
+
 def invariance_checks(model, images):
     """Compare f(a*x+b) with a*f(x) before rounding or clipping the pixels."""
     images = images[:512]
@@ -118,10 +133,10 @@ def run_dataset(dataset, args, device):
             checks.extend({**run_id, **row} for row in invariance_checks(model, conditions["clean"]))
             for condition, images in conditions.items():
                 scores = logits(model, images)
-                accuracy = scores.argmax(1).eq(test_y).float().mean().item()
-                measurements.append({**run_id, "condition": condition, "accuracy": accuracy})
+                result = metrics(scores, test_y)
+                measurements.append({**run_id, "condition": condition, **result})
                 if condition == "clean":
-                    print(f"{dataset} {name} seed {seed} clean test accuracy: {accuracy:.1%}")
+                    print(f"{dataset} {name} seed {seed} clean test accuracy: {result['accuracy']:.1%}")
     return measurements, checks
 
 

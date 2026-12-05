@@ -21,6 +21,8 @@ To try one training epoch on small samples from both datasets, run the following
 
 The first run downloads the selected datasets. CIFAR-10 contains 32 × 32 colour images. Fashion-MNIST contains 28 × 28 grayscale images of clothing and accessories. To run just the latter, add `--datasets fashion`. For both the baseline CNN and SEqSI, the epoch with the lowest validation loss is used to measure test accuracy in `smoke/metrics.csv`.
 
+The same table reports mean confidence in the predicted class and expected calibration error (ECE). For ECE, predictions are grouped into 15 equal confidence intervals. Each interval contributes its absolute gap between accuracy and mean confidence, weighted by its share of the images. For example, one correct prediction at 80% and one wrong prediction at 60% give 50% accuracy, 70% mean confidence and 40% ECE.
+
 Each model sees the same test images under 29 conditions. Alongside the clean images, the experiment changes brightness by adding a constant or adjusts contrast around 0.5. Each of these lighting changes is tested twice. Rows starting with `clipped_` limit pixel values to the range from 0 to 1.
 
 Three other tests change the image at three strengths. Gamma brightens midtones while keeping black and white fixed, Gaussian noise adds pixel variation, and Gaussian blur softens edges. Levels 1 to 3 increase the strength of each change. These tests use the original image each time.
