@@ -3,7 +3,7 @@
 from torch import nn
 
 
-MODEL_NAMES = ("cnn", "seqsi", "cnn_deep", "seqsi_deep")
+MODEL_NAMES = ("cnn", "seqsi", "cnn_deep", "seqsi_deep", "cnn_bn", "seqsi_bn")
 
 
 class ZeroSumConv(nn.Conv2d):
@@ -19,12 +19,19 @@ class SmallCNN(nn.Module):
         if name not in MODEL_NAMES:
             raise ValueError(f"Unknown model: {name}")
         use_bias = not name.startswith("seqsi")
+        batch_norm = name.endswith("_bn")
         first = nn.Conv2d if use_bias else ZeroSumConv
-        layers = [first(channels, 24, 3, bias=use_bias), nn.ReLU(), nn.MaxPool2d(2)]
+        layers = [first(channels, 24, 3, bias=use_bias)]
+        if batch_norm:
+            layers.append(nn.BatchNorm2d(24))
+        layers.extend([nn.ReLU(), nn.MaxPool2d(2)])
         widths = (32, 32, 48, 48) if name.endswith("_deep") else (32, 48)
         width_in = 24
         for index, width in enumerate(widths, start=1):
-            layers.extend([nn.Conv2d(width_in, width, 3, padding=1, bias=use_bias), nn.ReLU()])
+            layers.append(nn.Conv2d(width_in, width, 3, padding=1, bias=use_bias))
+            if batch_norm:
+                layers.append(nn.BatchNorm2d(width))
+            layers.append(nn.ReLU())
             if index == len(widths) // 2:
                 layers.append(nn.MaxPool2d(2))
             width_in = width

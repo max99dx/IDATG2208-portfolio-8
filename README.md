@@ -31,5 +31,7 @@ The default run trains all model variants from scratch with seeds 42, 43, 44, 45
 
 The baseline CNN and SEqSI each use three convolutional layers. Their deeper variants use five and keep the same pooling stages and classifier. To compare depths for the ordinary CNN, use `--models cnn cnn_deep`. For SEqSI, use `--models seqsi seqsi_deep`.
 
+The `cnn_bn` and `seqsi_bn` variants add batch normalization before each ReLU in the three-layer networks. During evaluation they use the running means and variances learned during training. To see how this affects SEqSI, compare the scaling errors for `seqsi` and `seqsi_bn` in `invariance.csv`.
+
 SEqSI subtracts the mean from each first-layer filter and uses no biases. In `smoke/invariance.csv`, `agreement` is the fraction of images that keep their predicted label after a global lighting change. For an unclipped change `a*x + b` with positive `a`, SEqSI's output scores should equal `a` times the original scores, up to rounding. The baseline provides a comparison. [SEqSI paper](https://openreview.net/pdf/ae9f33537b74e3e6ac20b684768c77b22dc5c0bc.pdf)
 .
