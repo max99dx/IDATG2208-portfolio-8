@@ -16,7 +16,7 @@ py -3.12 -m venv .venv
 To try one training epoch on small samples from both datasets, run the following command.
 
 ```powershell
-.\.venv\Scripts\python.exe run.py --epochs 1 --train-size 200 --val-size 100 --test-size 100 --seeds 42 --local-jpeg --out smoke
+.\.venv\Scripts\python.exe run.py --epochs 1 --train-size 200 --val-size 100 --test-size 100 --seeds 42 --models cnn seqsi --local-jpeg --out smoke
 ```
 
 The first run downloads the selected datasets. CIFAR-10 contains 32 × 32 colour images. Fashion-MNIST contains 28 × 28 grayscale images of clothing and accessories. To run just the latter, add `--datasets fashion`. For both the baseline CNN and SEqSI, the epoch with the lowest validation loss is used to measure test accuracy in `smoke/metrics.csv`.
@@ -27,7 +27,9 @@ Three other tests change the image at three strengths. Gamma brightens midtones 
 
 For JPEG compression, the default CIFAR run uses the official images at severities 1, 3 and 5. The loader checks the file hashes and matches their labels to the original test indices. Fashion-MNIST images are encoded locally at JPEG qualities 65, 30 and 10. The quick command above uses the local encoder for CIFAR too, so it can run without downloading the extra archive files. [CIFAR-10-C dataset](https://zenodo.org/records/2535967)
 
-The default run trains both models from scratch with seeds 42, 43, 44, 45 and 46. Each seed changes the starting weights and training order. The training, validation and test images stay fixed, so results for the two models can be compared within each seed.
+The default run trains all model variants from scratch with seeds 42, 43, 44, 45 and 46. Each seed changes the starting weights and training order. The training, validation and test images stay fixed, so models can be compared within each seed.
+
+The baseline CNN and SEqSI each use three convolutional layers. Their deeper variants use five and keep the same pooling stages and classifier. To compare depths for the ordinary CNN, use `--models cnn cnn_deep`. For SEqSI, use `--models seqsi seqsi_deep`.
 
 SEqSI subtracts the mean from each first-layer filter and uses no biases. In `smoke/invariance.csv`, `agreement` is the fraction of images that keep their predicted label after a global lighting change. For an unclipped change `a*x + b` with positive `a`, SEqSI's output scores should equal `a` times the original scores, up to rounding. The baseline provides a comparison. [SEqSI paper](https://openreview.net/pdf/ae9f33537b74e3e6ac20b684768c77b22dc5c0bc.pdf)
 .

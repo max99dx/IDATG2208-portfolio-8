@@ -12,7 +12,7 @@ import torch
 from torch.nn import functional as F
 
 from data import jpeg_conditions, load, stratified_indices, test_conditions
-from model import SmallCNN
+from model import MODEL_NAMES, SmallCNN
 
 BATCH = 256
 SEEDS = (42, 43, 44, 45, 46)
@@ -133,7 +133,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--seeds", type=int, nargs="+", default=SEEDS)
     parser.add_argument("--datasets", nargs="+", choices=["cifar10", "fashion"], default=["cifar10", "fashion"])
-    parser.add_argument("--models", nargs="+", choices=["cnn", "seqsi"], default=["cnn", "seqsi"])
+    parser.add_argument("--models", nargs="+", choices=MODEL_NAMES, default=MODEL_NAMES)
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results")
     parser.add_argument("--local-jpeg", action="store_true", help="Encode CIFAR images locally for a quick test")

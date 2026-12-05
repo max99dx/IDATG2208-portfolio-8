@@ -3,6 +3,9 @@
 from torch import nn
 
 
+MODEL_NAMES = ("cnn", "seqsi", "cnn_deep", "seqsi_deep")
+
+
 class ZeroSumConv(nn.Conv2d):
     def forward(self, x):
         # Subtract one filter mean across all input channels and spatial positions.
@@ -13,21 +16,20 @@ class ZeroSumConv(nn.Conv2d):
 class SmallCNN(nn.Module):
     def __init__(self, channels=3, name="cnn"):
         super().__init__()
-        if name not in ("cnn", "seqsi"):
+        if name not in MODEL_NAMES:
             raise ValueError(f"Unknown model: {name}")
-        use_bias = name == "cnn"
+        use_bias = not name.startswith("seqsi")
         first = nn.Conv2d if use_bias else ZeroSumConv
-        self.features = nn.Sequential(
-            first(channels, 24, 3, bias=use_bias),
-            nn.ReLU(),
-            nn.MaxPool2d(2),
-            nn.Conv2d(24, 32, 3, padding=1, bias=use_bias),
-            nn.ReLU(),
-            nn.MaxPool2d(2),
-            nn.Conv2d(32, 48, 3, padding=1, bias=use_bias),
-            nn.ReLU(),
-            nn.AvgPool2d(3, stride=3),
-        )
+        layers = [first(channels, 24, 3, bias=use_bias), nn.ReLU(), nn.MaxPool2d(2)]
+        widths = (32, 32, 48, 48) if name.endswith("_deep") else (32, 48)
+        width_in = 24
+        for index, width in enumerate(widths, start=1):
+            layers.extend([nn.Conv2d(width_in, width, 3, padding=1, bias=use_bias), nn.ReLU()])
+            if index == len(widths) // 2:
+                layers.append(nn.MaxPool2d(2))
+            width_in = width
+        layers.append(nn.AvgPool2d(3, stride=3))
+        self.features = nn.Sequential(*layers)
         self.classifier = nn.Linear(48 * 2 * 2, 10, bias=use_bias)
 
     def forward(self, x):
