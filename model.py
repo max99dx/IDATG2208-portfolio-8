@@ -3,7 +3,10 @@
 from torch import nn
 
 
-MODEL_NAMES = ("cnn", "seqsi", "cnn_deep", "seqsi_deep", "cnn_bn", "seqsi_bn", "cnn_aug")
+MODEL_NAMES = (
+    "cnn", "seqsi", "cnn_deep", "seqsi_deep", "cnn_bn", "seqsi_bn",
+    "cnn_aug", "cnn_std", "cnn_aug_std",
+)
 
 
 class ZeroSumConv(nn.Conv2d):
@@ -20,7 +23,8 @@ class SmallCNN(nn.Module):
             raise ValueError(f"Unknown model: {name}")
         use_bias = not name.startswith("seqsi")
         batch_norm = name.endswith("_bn")
-        self.augment = name == "cnn_aug"
+        self.augment = name in ("cnn_aug", "cnn_aug_std")
+        self.standardize = name in ("cnn_std", "cnn_aug_std")
         first = nn.Conv2d if use_bias else ZeroSumConv
         layers = [first(channels, 24, 3, bias=use_bias)]
         if batch_norm:
@@ -46,5 +50,9 @@ class SmallCNN(nn.Module):
             contrast = x.new_empty(shape).uniform_(0.5, 1.5)
             brightness = x.new_empty(shape).uniform_(-0.25, 0.25)
             x = ((x - 0.5) * contrast + 0.5 + brightness).clamp(0, 1)
+        if self.standardize:
+            x = x - x.mean(dim=(1, 2, 3), keepdim=True)
+            std = x.square().mean(dim=(1, 2, 3), keepdim=True).sqrt()
+            x = x / std.clamp_min(1e-6)
         features = self.features(x)
         return self.classifier(features.flatten(1))
