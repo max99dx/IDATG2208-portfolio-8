@@ -33,6 +33,8 @@ For JPEG compression, the default CIFAR run uses the official images at severiti
 
 The default run trains all model variants from scratch with seeds 42, 43, 44, 45 and 46. Each seed changes the starting weights and training order. The training, validation and test images stay fixed, so models can be compared within each seed.
 
+To test training augmentation, run `--models cnn cnn_aug`. During training, `cnn_aug` draws a contrast factor from 0.5 to 1.5 and a brightness offset from −0.25 to +0.25 for each image, then clips pixels to [0, 1]. Validation and testing use the given images directly.
+
 The baseline CNN and SEqSI each use three convolutional layers. Their deeper variants use five and keep the same pooling stages and classifier. To compare depths for the ordinary CNN, use `--models cnn cnn_deep`. For SEqSI, use `--models seqsi seqsi_deep`.
 
 The `cnn_bn` and `seqsi_bn` variants add batch normalization before each ReLU in the three-layer networks. During evaluation they use the running means and variances learned during training. To see how this affects SEqSI, compare the scaling errors for `seqsi` and `seqsi_bn` in `invariance.csv`.
