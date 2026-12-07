@@ -152,4 +152,8 @@ def test_conditions(x):
         conditions[f"gamma:{level}"] = x.pow(gamma)
         conditions[f"noise:{level}"] = (x + noise_std * noise).clamp(0, 1)
         conditions[f"blur:{level}"] = gaussian_blur(x, [9, 9], [blur_sigma, blur_sigma])
+    for level, offset in enumerate((0.10, 0.25, 0.40), start=1):
+        brighter = x.clone()
+        brighter[..., :x.shape[-1] // 2] += offset
+        conditions[f"local:{level}"] = brighter
     return conditions
