@@ -35,6 +35,8 @@ The default run trains all model variants from scratch with seeds 42, 43, 44, 45
 
 To test training augmentation, run `--models cnn cnn_aug`. During training, `cnn_aug` draws a contrast factor from 0.5 to 1.5 and a brightness offset from −0.25 to +0.25 for each image, then clips pixels to [0, 1]. Validation and testing use the given images directly.
 
+Use `--models seqsi seqsi_aug` to compare SEqSI with and without the same random lighting during training. Within each seed the two runs start with the same weights and use the same images in the same order.
+
 Use `--models cnn cnn_aug cnn_std cnn_aug_std` to compare the four preprocessing choices on the same split. `cnn_std` subtracts each image’s own mean and divides by its standard deviation across channels and pixels. It applies the same rule to training, validation and test images. `cnn_aug_std` applies random lighting first during training, then standardizes. The denominator has a lower limit of 1e-6 so even a flat image can be processed.
 
 The baseline CNN and SEqSI each use three convolutional layers. Their deeper variants use five and keep the same pooling stages and classifier. To compare depths for the ordinary CNN, use `--models cnn cnn_deep`. For SEqSI, use `--models seqsi seqsi_deep`.
