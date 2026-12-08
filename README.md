@@ -39,6 +39,8 @@ Use `--models seqsi seqsi_aug` to compare SEqSI with and without the same random
 
 Use `--models cnn cnn_aug cnn_std cnn_aug_std` to compare the four preprocessing choices on the same split. `cnn_std` subtracts each image’s own mean and divides by its standard deviation across channels and pixels. It applies the same rule to training, validation and test images. `cnn_aug_std` applies random lighting first during training, then standardizes. The denominator has a lower limit of 1e-6 so even a flat image can be processed.
 
+Run `python analysis.py results` after a five-seed run to compare model pairs. The script averages the relevant test conditions within each seed and reports the difference in percentage points with a 95% t interval. It tries all 32 sign assignments for the five paired differences and applies Holm’s correction across the comparisons shown. For a shorter run, replace `results` with its output folder.
+
 The baseline CNN and SEqSI each use three convolutional layers. Their deeper variants use five and keep the same pooling stages and classifier. To compare depths for the ordinary CNN, use `--models cnn cnn_deep`. For SEqSI, use `--models seqsi seqsi_deep`.
 
 The `cnn_bn` and `seqsi_bn` variants add batch normalization before each ReLU in the three-layer networks. During evaluation they use the running means and variances learned during training. To see how this affects SEqSI, compare the scaling errors for `seqsi` and `seqsi_bn` in `invariance.csv`.
