@@ -5,7 +5,7 @@ from torch import nn
 
 MODEL_NAMES = (
     "cnn", "seqsi", "cnn_deep", "seqsi_deep", "cnn_bn", "seqsi_bn",
-    "cnn_aug", "cnn_std", "cnn_aug_std", "seqsi_aug",
+    "cnn_aug", "cnn_std", "cnn_aug_std", "seqsi_aug", "bias_free", "zero_sum",
 )
 
 
@@ -21,11 +21,12 @@ class SmallCNN(nn.Module):
         super().__init__()
         if name not in MODEL_NAMES:
             raise ValueError(f"Unknown model: {name}")
-        use_bias = not name.startswith("seqsi")
+        is_seqsi = name.startswith("seqsi")
+        use_bias = not (is_seqsi or name == "bias_free")
         batch_norm = name.endswith("_bn")
         self.augment = name in ("cnn_aug", "cnn_aug_std", "seqsi_aug")
         self.standardize = name in ("cnn_std", "cnn_aug_std")
-        first = nn.Conv2d if use_bias else ZeroSumConv
+        first = ZeroSumConv if is_seqsi or name == "zero_sum" else nn.Conv2d
         layers = [first(channels, 24, 3, bias=use_bias)]
         if batch_norm:
             layers.append(nn.BatchNorm2d(24))

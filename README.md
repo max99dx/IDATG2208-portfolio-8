@@ -43,5 +43,7 @@ The baseline CNN and SEqSI each use three convolutional layers. Their deeper var
 
 The `cnn_bn` and `seqsi_bn` variants add batch normalization before each ReLU in the three-layer networks. During evaluation they use the running means and variances learned during training. To see how this affects SEqSI, compare the scaling errors for `seqsi` and `seqsi_bn` in `invariance.csv`.
 
+To test the two constraints separately, run `--models cnn bias_free zero_sum seqsi`. The `bias_free` model removes biases from the convolutions and the classifier but keeps ordinary first-layer filters. The `zero_sum` model centers each first-layer filter and keeps the biases. In `invariance.csv`, use the rows with scale 1 and shift 0.3 for a pure brightness change, and scale 0.6 and shift 0 for a pure change in scale.
+
 SEqSI subtracts the mean from each first-layer filter and uses no biases. In `smoke/invariance.csv`, `agreement` is the fraction of images that keep their predicted label after a global lighting change. For an unclipped change `a*x + b` with positive `a`, SEqSI's output scores should equal `a` times the original scores, up to rounding. The baseline provides a comparison. [SEqSI paper](https://openreview.net/pdf/ae9f33537b74e3e6ac20b684768c77b22dc5c0bc.pdf)
 .
