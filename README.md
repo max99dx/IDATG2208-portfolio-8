@@ -27,6 +27,8 @@ To try one training epoch on small samples from both datasets, run the following
 
 To verify the published tables, run `python check_results.py`. After training locally, run `python check_results.py --with-weights` to check the saved training histories and repeat the numerical tests on the trained models. To check a full run stored elsewhere, give its output folder as the positional argument.
 
+The released [measurements](results/metrics.csv) cover 4,320 combinations of dataset, model, seed and test condition. The [training table](results/compute.csv) records the duration and selected epoch of each of the 120 fits. On page 4 of the graphs, SEqSI on CIFAR-10 has 50.24% accuracy for a global brightness increase of 0.40 and 47.12% for the same increase on the left half. These are means over the five seeds.
+
 The first run downloads the selected datasets. CIFAR-10 contains 32 × 32 colour images. Fashion-MNIST contains 28 × 28 grayscale images of clothing and accessories. To run just the latter, add `--datasets fashion`. For both the baseline CNN and SEqSI, the epoch with the lowest validation loss is used to measure test accuracy in `smoke/metrics.csv`.
 
 The same table reports mean confidence in the predicted class and expected calibration error (ECE). For ECE, predictions are grouped into 15 equal confidence intervals. Each interval contributes its absolute gap between accuracy and mean confidence, weighted by its share of the images. For example, one correct prediction at 80% and one wrong prediction at 60% give 50% accuracy, 70% mean confidence and 40% ECE.

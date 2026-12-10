@@ -1,0 +1,41 @@
+{
+  "settings": {
+    "train_size": 12000,
+    "val_size": 2000,
+    "test_size": 2000,
+    "epochs": 8,
+    "torch": "2.11.0+cu128",
+    "device": "cuda",
+    "local_jpeg": false,
+    "protocol": 1
+  },
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "models": [
+    "cnn",
+    "seqsi",
+    "cnn_deep",
+    "seqsi_deep",
+    "cnn_bn",
+    "seqsi_bn",
+    "cnn_aug",
+    "cnn_std",
+    "cnn_aug_std",
+    "seqsi_aug",
+    "bias_free",
+    "zero_sum"
+  ],
+  "datasets": [
+    "cifar10",
+    "fashion"
+  ],
+  "python": "3.12.10",
+  "torchvision": "0.26.0+cu128",
+  "cuda": "12.8",
+  "gpu": "NVIDIA GeForce RTX 5070"
+}
