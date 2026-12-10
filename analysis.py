@@ -300,13 +300,90 @@ def summarize(out):
             write_full_results(out, metadata, tests)
 
 
+def write_demo(out):
+    """Plot the first airplane and sneaker in the run's stratified test subsets."""
+    import torch
+    from torchvision.datasets import FashionMNIST
+
+    from data import load, stratified_indices, test_conditions
+    from model import SmallCNN
+
+    cases = [
+        ("clean", "Original"),
+        ("brightness:0.4", "Brightness +0.40"),
+        ("contrast:0.35", "Contrast ×0.35"),
+        ("contrast:1.75", "Contrast ×1.75"),
+        ("local:3", "Left half +0.40"),
+    ]
+    cifar_classes = ["airplane", "automobile", "bird", "cat", "deer",
+                     "dog", "frog", "horse", "ship", "truck"]
+    examples = [("cifar10", "CIFAR-10", cifar_classes, 0),
+                ("fashion", "Fashion-MNIST", FashionMNIST.classes, 7)]
+    setup = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+    size = setup["settings"]["test_size"]
+    manifest = []
+    with torch.inference_mode(), plt.rc_context({"font.size": 10, "axes.spines.top": True,
+                                                 "axes.spines.right": True}):
+        fig, axes = plt.subplots(2, len(cases), figsize=(12.5, 6.2))
+        try:
+            fig.subplots_adjust(left=.16, right=.98, top=.86, bottom=.19, hspace=.33, wspace=.13)
+            fig.suptitle("Same image, different light", fontsize=20, y=.98)
+            for row, (dataset, title, classes, target) in enumerate(examples):
+                checkpoint = out / dataset / "seqsi_42.pt"
+                if not checkpoint.is_file():
+                    raise FileNotFoundError(f"Train SEqSI with seed 42 on {title} to create {checkpoint}.")
+                images, labels = load(dataset, train=False)
+                subset = stratified_indices(labels, total=size, seed=2026)
+                subset_labels = labels[subset]
+                for position, (index, label) in enumerate(zip(subset.tolist(), subset_labels.tolist())):
+                    manifest.append((dataset, position, index, label, classes[label]))
+                idx = subset[subset_labels == target][:1]
+                original = images[idx].float() / 255
+                versions = test_conditions(original)
+                model = SmallCNN(original.shape[1], "seqsi").eval()
+                model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))
+                axes[row, 0].set_ylabel(f"{title}\n{classes[target].capitalize()}\nTest ID {idx.item()}",
+                                        rotation=0, ha="right", va="center", labelpad=12, fontsize=11)
+                for col, (key, heading) in enumerate(cases):
+                    ax = axes[row, col]
+                    image = versions[key]
+                    confidence, prediction = model(image).softmax(dim=1)[0].max(dim=0)
+                    predicted = classes[prediction.item()].lower()
+                    print(f"{title} {idx.item()} | {key:16} | {predicted:10} {confidence.item():.4%}")
+                    visible = image[0].clamp(0, 1).permute(1, 2, 0).numpy().squeeze()
+                    ax.imshow(visible, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+                    ax.set(xticks=[], yticks=[], xlabel=f"{predicted} · {confidence.item():.1%}")
+                    if row == 0:
+                        ax.set_title(heading, fontsize=12, pad=9)
+
+            fig.text(.16, .085, "Below each image: SEqSI prediction and confidence (seed 42).", fontsize=11)
+            fig.text(.16, .045, "Pixels outside [0, 1] are clipped for display only. Test IDs start at 0.",
+                     fontsize=10, color="#444444")
+            temporary = out / "demo_images.png.tmp"
+            fig.savefig(temporary, format="png", dpi=165)
+            temporary.replace(out / "demo_images.png")
+        finally:
+            plt.close(fig)
+    manifest_path = out / "test_images.csv"
+    temporary = manifest_path.with_suffix(".csv.tmp")
+    with temporary.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["dataset", "subset_position", "test_index", "class_id", "class_name"])
+        writer.writerows(manifest)
+    temporary.replace(manifest_path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", nargs="?", type=Path, default=Path("results"),
                         help="Run folder containing metrics.csv (default: results)")
+    parser.add_argument("--examples", action="store_true", help="Rebuild the examples from the saved seed 42 weights")
     args = parser.parse_args()
     try:
-        summarize(args.folder)
+        if args.examples:
+            write_demo(args.folder)
+        else:
+            summarize(args.folder)
     except (ValueError, KeyError, OSError) as error:
         parser.exit(1, f"Analysis failed: {error}\n")
 

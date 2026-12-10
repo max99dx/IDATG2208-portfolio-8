@@ -33,6 +33,8 @@ Each model sees the same test images under 36 conditions. Alongside the clean im
 
 Four further conditions use the random shift and scale ranges from the SEqSI paper. Each image gets one draw per transformation, shared across its pixels and channels.
 
+The [image examples](results/demo_images.png) show the same airplane (CIFAR-10 ID 6797) and sneaker (Fashion-MNIST ID 1938) under five lighting conditions. The [index list](results/test_images.csv) links each test sample to the original dataset. After a full training run, use `python analysis.py results --examples` to rebuild these two files from the seed 42 SEqSI weights.
+
 The local lighting test adds 0.10, 0.25 or 0.40 to the left half of each image and keeps the right half unchanged. Compare `local:3` with `brightness:0.4` to see how the same increase affects part of the image versus the whole image. Both tests allow pixel values above 1.
 
 Three other tests change the image at three strengths. Gamma brightens midtones while keeping black and white fixed, Gaussian noise adds pixel variation, and Gaussian blur softens edges. Levels 1 to 3 increase the strength of each change. These tests use the original image each time.

@@ -196,7 +196,7 @@ def main():
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results")
     parser.add_argument("--local-jpeg", action="store_true", help="Encode CIFAR images locally for a quick test")
-    parser.add_argument("--no-report", action="store_true", help="Skip summaries and graphs")
+    parser.add_argument("--no-report", action="store_true", help="Skip summaries, graphs and image examples")
     args = parser.parse_args()
     default_grid = (args.train_size == 12000 and args.val_size == 2000 and args.test_size == 2000
                     and args.epochs == 8 and tuple(args.seeds) == SEEDS
@@ -235,8 +235,9 @@ def main():
     write_json(args.out / "environment.json", environment)
 
     if default_grid and not args.no_report:
-        from analysis import summarize
+        from analysis import summarize, write_demo
         summarize(args.out)
+        write_demo(args.out)
 
 
 if __name__ == "__main__":
