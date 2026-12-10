@@ -13,6 +13,12 @@ py -3.12 -m venv .venv
 
 ## Run the experiment
 
+Run the full experiment with the project interpreter. It trains 12 model variants on both datasets with five seeds and writes the measurements and [four graphs](results/figures.pdf) to `results/`.
+
+```powershell
+.\.venv\Scripts\python.exe run.py
+```
+
 To try one training epoch on small samples from both datasets, run the following command.
 
 ```powershell
@@ -23,7 +29,9 @@ The first run downloads the selected datasets. CIFAR-10 contains 32 × 32 colour
 
 The same table reports mean confidence in the predicted class and expected calibration error (ECE). For ECE, predictions are grouped into 15 equal confidence intervals. Each interval contributes its absolute gap between accuracy and mean confidence, weighted by its share of the images. For example, one correct prediction at 80% and one wrong prediction at 60% give 50% accuracy, 70% mean confidence and 40% ECE.
 
-Each model sees the same test images under 32 conditions. Alongside the clean images, the experiment changes brightness by adding a constant or adjusts contrast around 0.5. Each of these lighting changes is tested twice. Rows starting with `clipped_` limit pixel values to the range from 0 to 1.
+Each model sees the same test images under 36 conditions. Alongside the clean images, the experiment changes brightness by adding a constant or adjusts contrast around 0.5. Each of these lighting changes is tested twice. Rows starting with `clipped_` limit pixel values to the range from 0 to 1.
+
+Four further conditions use the random shift and scale ranges from the SEqSI paper. Each image gets one draw per transformation, shared across its pixels and channels.
 
 The local lighting test adds 0.10, 0.25 or 0.40 to the left half of each image and keeps the right half unchanged. Compare `local:3` with `brightness:0.4` to see how the same increase affects part of the image versus the whole image. Both tests allow pixel values above 1.
 

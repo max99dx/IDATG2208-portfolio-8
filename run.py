@@ -2,13 +2,17 @@
 
 import argparse
 import csv
+import json
 import os
+import platform
+import time
 from pathlib import Path
 
 # Required by deterministic CUDA matrix operations on the GPU.
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 import torch
+import torchvision
 from torch.nn import functional as F
 
 from data import jpeg_conditions, load, stratified_indices, test_conditions
@@ -16,6 +20,14 @@ from model import MODEL_NAMES, SmallCNN
 
 BATCH = 256
 SEEDS = (42, 43, 44, 45, 46)
+
+
+def set_seed(seed):
+    torch.manual_seed(seed)
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.allow_tf32 = False
+    torch.backends.cuda.matmul.allow_tf32 = False
 
 
 def tensors(dataset, n_train, n_val, n_test):
@@ -74,7 +86,7 @@ def invariance_checks(model, images):
     return rows
 
 
-def fit(model, fit_set, val_set, epochs, device, seed=SEEDS[0]):
+def fit(model, fit_set, val_set, epochs, device, seed=SEEDS[0], history=None):
     train_x, train_y = (part.to(device) for part in fit_set)
     val_x = val_set[0].to(device).float() / 255
     val_y = val_set[1].to(device)
@@ -86,15 +98,21 @@ def fit(model, fit_set, val_set, epochs, device, seed=SEEDS[0]):
     for epoch in range(1, epochs + 1):
         model.train()
         order = torch.randperm(len(train_y), generator=shuffle).to(device)
+        train_loss = torch.zeros((), device=device)
         for rows in order.split(BATCH):
             batch = train_x[rows].float().div_(255).contiguous(memory_format=torch.channels_last)
             optimizer.zero_grad(set_to_none=True)
             loss = F.cross_entropy(model(batch), train_y[rows])
             loss.backward()
             optimizer.step()
+            train_loss += loss.detach() * len(rows)
         schedule.step()
         model.eval()
-        val_loss = F.cross_entropy(logits(model, val_x), val_y).item()
+        scores = logits(model, val_x)
+        val_loss = F.cross_entropy(scores, val_y).item()
+        if history is not None:
+            val_accuracy = scores.argmax(1).eq(val_y).float().mean().item()
+            history.append([train_loss.item() / len(train_y), val_loss, val_accuracy])
         print(f"Epoch {epoch}/{epochs}: validation loss {val_loss:.4f}", flush=True)
         if val_loss < best_loss:
             best_loss = val_loss
@@ -114,7 +132,15 @@ def write_rows(path, rows):
     temp.replace(path)
 
 
-def run_dataset(dataset, args, device):
+def write_json(path, payload):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    temp.replace(path)
+
+
+def run_dataset(dataset, args, device, settings):
+    folder = args.out / dataset
+    folder.mkdir(parents=True, exist_ok=True)
     train, val, (test_x, test_y), indices = tensors(dataset, args.train_size, args.val_size, args.test_size)
     conditions = test_conditions(test_x)
     conditions.update(jpeg_conditions(dataset, test_x, test_y, indices, args.local_jpeg))
@@ -123,13 +149,31 @@ def run_dataset(dataset, args, device):
         for name, images in conditions.items()
     }
     test_y = test_y.to(device)
-    measurements, checks = [], []
+    measurements, checks, timings = [], [], []
     for name in args.models:
         for seed in args.seeds:
-            torch.manual_seed(seed)
+            set_seed(seed)
             model = SmallCNN(train[0].shape[1], name).to(device, memory_format=torch.channels_last)
-            fit(model, train, val, args.epochs, device, seed)
+            history = []
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            started = time.perf_counter()
+            fit(model, train, val, args.epochs, device, seed, history)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            seconds = time.perf_counter() - started
+            best_epoch = min(range(len(history)), key=lambda epoch: history[epoch][1]) + 1
             run_id = {"dataset": dataset, "model": name, "seed": seed}
+            timing = {"seconds": seconds, "best_epoch": best_epoch,
+                      "parameters": sum(p.numel() for p in model.parameters())}
+            timings.append({**run_id, **timing})
+            # fit restores the weights with the lowest validation loss.
+            weights = folder / f"{name}_{seed}.pt"
+            temp = weights.with_suffix(".pt.tmp")
+            torch.save(model.state_dict(), temp)
+            temp.replace(weights)
+            write_json(weights.with_suffix(".json"), {"settings": settings, "model": name,
+                       "seed": seed, "history": history, **timing})
             checks.extend({**run_id, **row} for row in invariance_checks(model, conditions["clean"]))
             for condition, images in conditions.items():
                 scores = logits(model, images)
@@ -137,7 +181,7 @@ def run_dataset(dataset, args, device):
                 measurements.append({**run_id, "condition": condition, **result})
                 if condition == "clean":
                     print(f"{dataset} {name} seed {seed} clean test accuracy: {result['accuracy']:.1%}")
-    return measurements, checks
+    return measurements, checks, timings
 
 
 def main():
@@ -152,9 +196,14 @@ def main():
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results")
     parser.add_argument("--local-jpeg", action="store_true", help="Encode CIFAR images locally for a quick test")
+    parser.add_argument("--no-report", action="store_true", help="Skip summaries and graphs")
     args = parser.parse_args()
-    if args.local_jpeg and "cifar10" in args.datasets and args.out.resolve() == Path(__file__).resolve().parent / "results":
-        parser.error("Choose a separate --out folder for the local CIFAR JPEG test.")
+    default_grid = (args.train_size == 12000 and args.val_size == 2000 and args.test_size == 2000
+                    and args.epochs == 8 and tuple(args.seeds) == SEEDS
+                    and tuple(args.models) == tuple(MODEL_NAMES)
+                    and args.datasets == ["cifar10", "fashion"] and not args.local_jpeg)
+    if not default_grid and args.out.resolve() == Path(__file__).resolve().parent / "results":
+        parser.error("Use a separate --out folder for a modified run.")
     for option in ("datasets", "models", "seeds"):
         values = getattr(args, option)
         if len(set(values)) != len(values):
@@ -167,18 +216,27 @@ def main():
         args.device = "cuda" if torch.cuda.is_available() else "cpu"
     device = torch.device(args.device)
     torch.set_num_threads(4)
-    torch.use_deterministic_algorithms(True)
-    torch.backends.cudnn.benchmark = False
-    torch.backends.cudnn.allow_tf32 = False
-    torch.backends.cuda.matmul.allow_tf32 = False
-    measurements, checks = [], []
+    settings = {"train_size": args.train_size, "val_size": args.val_size, "test_size": args.test_size,
+                "epochs": args.epochs, "torch": torch.__version__, "device": str(device),
+                "local_jpeg": args.local_jpeg, "protocol": 1}
+    environment = {"settings": settings, "seeds": list(args.seeds), "models": list(args.models),
+                   "datasets": args.datasets, "python": platform.python_version(),
+                   "torchvision": torchvision.__version__, "cuda": torch.version.cuda,
+                   "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else "CPU"}
+    measurements, checks, timings = [], [], []
     for dataset in args.datasets:
-        dataset_metrics, dataset_checks = run_dataset(dataset, args, device)
+        dataset_metrics, dataset_checks, dataset_timings = run_dataset(dataset, args, device, settings)
         measurements.extend(dataset_metrics)
         checks.extend(dataset_checks)
-    args.out.mkdir(exist_ok=True, parents=True)
+        timings.extend(dataset_timings)
     write_rows(args.out / "metrics.csv", measurements)
     write_rows(args.out / "invariance.csv", checks)
+    write_rows(args.out / "compute.csv", timings)
+    write_json(args.out / "environment.json", environment)
+
+    if default_grid and not args.no_report:
+        from analysis import summarize
+        summarize(args.out)
 
 
 if __name__ == "__main__":

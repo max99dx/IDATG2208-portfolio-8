@@ -10,3 +10,7 @@ results_smoke*/
 *.aux
 *.out
 report/main.pdf
+
+# Local checkpoints and per-run training histories
+results/cifar10/
+results/fashion/

@@ -145,6 +145,17 @@ def test_conditions(x):
         adjusted = x + offset
         conditions[name] = adjusted
         conditions[f"clipped_{name}"] = adjusted.clamp(0, 1)
+    # The paper samples one lighting change per image, shared across all pixels.
+    generator = torch.Generator().manual_seed(2027)
+    shape = (len(x), 1, 1, 1)
+
+    def draw():
+        return torch.rand(shape, generator=generator, dtype=x.dtype).to(x.device)
+
+    conditions["paper_shift"] = x + (4 * draw() - 2)
+    conditions["paper_scale_low"] = draw() * x
+    conditions["paper_scale_high"] = (1 + 3 * draw()) * x
+    conditions["paper_affine"] = (4 * draw()) * x + (4 * draw() - 2)
     # Reuse one noise pattern so that only its strength changes between levels.
     noise = torch.randn(x.shape, dtype=x.dtype, generator=torch.Generator().manual_seed(280)).to(x.device)
     levels = ((0.75, 0.04, 0.5), (0.45, 0.10, 1.0), (0.20, 0.20, 2.0))
