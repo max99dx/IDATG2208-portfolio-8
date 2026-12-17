@@ -27,7 +27,24 @@ To try one training epoch on small samples from both datasets, run the following
 
 To verify the published tables, run `python check_results.py`. After training locally, run `python check_results.py --with-weights` to check the saved training histories and repeat the numerical tests on the trained models. To check a full run stored elsewhere, give its output folder as the positional argument.
 
-The released [measurements](results/metrics.csv) cover 4,320 combinations of dataset, model, seed and test condition. The [training table](results/compute.csv) records the duration and selected epoch of each of the 120 fits. On page 4 of the graphs, SEqSI on CIFAR-10 has 50.24% accuracy for a global brightness increase of 0.40 and 47.12% for the same increase on the left half. These are means over the five seeds.
+The released [measurements](results/metrics.csv) cover 4,320 combinations of dataset, model, seed and test condition. The [training table](results/compute.csv) records the duration and selected epoch of each of the 120 fits.
+
+## How often does the predicted class change?
+
+We added 0.40 to every pixel or just to the left half of each image, without clipping. For each image and training seed, we compared the predicted class with the one the same model gave the original image. Page 4 of the [graphs](results/figures.pdf) shows accuracy. The [prediction counts](results/prediction_changes.csv) show how many answers changed.
+
+| Dataset | Model | Changed, whole image | Changed, left half | Accuracy, whole image | Accuracy, left half |
+| --- | --- | ---: | ---: | ---: | ---: |
+| CIFAR-10 | Standard CNN | 61.12% | 45.23% | 27.96% | 35.68% |
+| CIFAR-10 | SEqSI | 0.00% | 26.29% | 50.24% | 47.12% |
+| Fashion-MNIST | Standard CNN | 60.31% | 52.32% | 35.61% | 43.11% |
+| Fashion-MNIST | SEqSI | 0.00% | 12.55% | 83.04% | 78.21% |
+
+Each percentage averages five seeds on the same 2,000 test images. For SEqSI on CIFAR-10, lighting the left half changed 2,629 of 10,000 predictions. Of these, 946 went from correct to wrong, 634 went from wrong to correct and 1,049 switched between two wrong classes. The net loss was 312 correct answers, so accuracy dropped by 3.12 percentage points.
+
+`run.py` writes two rows per model, dataset and seed. In each row, `change_rate` is `changed / n`, relative to the clean prediction. The conditions are `brightness:0.4` and `local:3`. After training, run `python analysis.py results --changes` to rebuild the table from the saved weights without retraining. For the quick test above, use `python analysis.py smoke --changes`. The repository includes the measurements. Training creates the weights locally.
+
+## Datasets and test conditions
 
 The first run downloads the selected datasets. CIFAR-10 contains 32 × 32 colour images. Fashion-MNIST contains 28 × 28 grayscale images of clothing and accessories. To run just the latter, add `--datasets fashion`. For both the baseline CNN and SEqSI, the epoch with the lowest validation loss is used to measure test accuracy in `smoke/metrics.csv`.
 
@@ -39,11 +56,13 @@ Four further conditions use the random shift and scale ranges from the SEqSI pap
 
 The [image examples](results/demo_images.png) show the same airplane (CIFAR-10 ID 6797) and sneaker (Fashion-MNIST ID 1938) under five lighting conditions. The [index list](results/test_images.csv) links each test sample to the original dataset. After a full training run, use `python analysis.py results --examples` to rebuild these two files from the seed 42 SEqSI weights.
 
-The local lighting test adds 0.10, 0.25 or 0.40 to the left half of each image and keeps the right half unchanged. Compare `local:3` with `brightness:0.4` to see how the same increase affects part of the image versus the whole image. Both tests allow pixel values above 1.
+The local lighting test adds 0.10, 0.25 or 0.40 to the left half of each image and keeps the right half unchanged.
 
 Three other tests change the image at three strengths. Gamma brightens midtones while keeping black and white fixed, Gaussian noise adds pixel variation, and Gaussian blur softens edges. Levels 1 to 3 increase the strength of each change. These tests use the original image each time.
 
 For JPEG compression, the default CIFAR run uses the official images at severities 1, 3 and 5. The loader checks the file hashes and matches their labels to the original test indices. Fashion-MNIST images are encoded locally at JPEG qualities 65, 30 and 10. The quick command above uses the local encoder for CIFAR too, so it can run without downloading the extra archive files. [CIFAR-10-C dataset](https://zenodo.org/records/2535967)
+
+## Training and model comparisons
 
 The default run trains all model variants from scratch with seeds 42, 43, 44, 45 and 46. Each seed changes the starting weights and training order. The training, validation and test images stay fixed, so models can be compared within each seed.
 
@@ -62,4 +81,3 @@ The `cnn_bn` and `seqsi_bn` variants add batch normalization before each ReLU in
 To test the two constraints separately, run `--models cnn bias_free zero_sum seqsi`. The `bias_free` model removes biases from the convolutions and the classifier but keeps ordinary first-layer filters. The `zero_sum` model centers each first-layer filter and keeps the biases. In `invariance.csv`, use the rows with scale 1 and shift 0.3 for a pure brightness change, and scale 0.6 and shift 0 for a pure change in scale.
 
 SEqSI subtracts the mean from each first-layer filter and uses no biases. In `smoke/invariance.csv`, `agreement` is the fraction of images that keep their predicted label after a global lighting change. For an unclipped change `a*x + b` with positive `a`, SEqSI's output scores should equal `a` times the original scores, up to rounding. The baseline provides a comparison. [SEqSI paper](https://openreview.net/pdf/ae9f33537b74e3e6ac20b684768c77b22dc5c0bc.pdf)
-.

@@ -45,6 +45,28 @@ def invariant(name, scale, shift):
             or (name == "bias_free" and shift == 0.0))
 
 
+def check_prediction_changes(out, runs, scores, size):
+    conditions = ("brightness:0.4", "local:3")
+    changes = checked_table(out / "prediction_changes.csv",
+                            lambda r: (*run_key(r), r["condition"]),
+                            {(*run, c) for run in runs for c in conditions})
+    for key, row in changes.items():
+        changed = int(row["changed"])
+        lost = int(row["correct_to_wrong"])
+        gained = int(row["wrong_to_correct"])
+        other = int(row["wrong_to_other_wrong"])
+        clean = round(size * float(scores[(*key[:3], "clean")]["accuracy"]))
+        shifted = round(size * float(scores[key]["accuracy"]))
+        if (int(row["n"]) != size or min(lost, gained, other) < 0
+                or changed != lost + gained + other or lost > clean
+                or gained + other > size - clean or clean - lost + gained != shifted
+                or not math.isclose(float(row["change_rate"]), changed / size)):
+            raise ValueError(f"Inconsistent prediction changes at {key}")
+        if key[1] in SEQSI and key[3] == "brightness:0.4" and changed > 1:
+            raise ValueError(f"Unexpected class changes under global lighting at {key}")
+    return len(changes)
+
+
 def check_tables(out):
     setup = json.loads((out / "environment.json").read_text(encoding="utf-8"))
     for field, expected in (("datasets", DATASETS), ("models", MODEL_NAMES), ("seeds", SEEDS)):
@@ -87,6 +109,7 @@ def check_tables(out):
                 and 1 <= int(row["best_epoch"]) <= settings["epochs"]):
             raise ValueError(f"Invalid training record at {key}")
     size = settings["test_size"]
+    n_changes = check_prediction_changes(out, runs, scores, size)
     manifest = checked_table(out / "test_images.csv", lambda r: (r["dataset"], int(r["subset_position"])),
                              set(product(DATASETS, range(size))))
     for dataset in DATASETS:
@@ -97,6 +120,7 @@ def check_tables(out):
                 or counts != {i: size // 10 for i in range(10)}):
             raise ValueError(f"Invalid test indices or class balance for {dataset}")
     print(f"Checked {len(scores):,} metric rows, {len(checks)} invariance rows, "
+          f"{n_changes} prediction change rows, "
           f"{len(fits)} fits and {len(manifest):,} test image indices.")
     return settings, fits, manifest
 

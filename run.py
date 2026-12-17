@@ -20,6 +20,7 @@ from model import MODEL_NAMES, SmallCNN
 
 BATCH = 256
 SEEDS = (42, 43, 44, 45, 46)
+LIGHTING = ("brightness:0.4", "local:3")
 
 
 def set_seed(seed):
@@ -66,6 +67,25 @@ def metrics(scores, labels):
         "confidence": confidence.mean().item(),
         "ece": (errors.sum() / labels.numel()).item(),
     }
+
+
+def prediction_changes(predictions, labels):
+    """Compare the top class of each image with its original prediction."""
+    clean = predictions["clean"]
+    correct = clean.eq(labels)
+    for condition in LIGHTING:
+        shifted = predictions[condition]
+        changed = clean.ne(shifted)
+        count = changed.sum().item()
+        yield {
+            "condition": condition,
+            "n": len(labels),
+            "changed": count,
+            "change_rate": count / len(labels),
+            "correct_to_wrong": (changed & correct).sum().item(),
+            "wrong_to_correct": (changed & shifted.eq(labels)).sum().item(),
+            "wrong_to_other_wrong": (changed & ~correct & shifted.ne(labels)).sum().item(),
+        }
 
 
 def invariance_checks(model, images):
@@ -149,7 +169,7 @@ def run_dataset(dataset, args, device, settings):
         for name, images in conditions.items()
     }
     test_y = test_y.to(device)
-    measurements, checks, timings = [], [], []
+    measurements, checks, timings, changes = [], [], [], []
     for name in args.models:
         for seed in args.seeds:
             set_seed(seed)
@@ -175,13 +195,17 @@ def run_dataset(dataset, args, device, settings):
             write_json(weights.with_suffix(".json"), {"settings": settings, "model": name,
                        "seed": seed, "history": history, **timing})
             checks.extend({**run_id, **row} for row in invariance_checks(model, conditions["clean"]))
+            predictions = {}
             for condition, images in conditions.items():
                 scores = logits(model, images)
+                if condition in ("clean", *LIGHTING):
+                    predictions[condition] = scores.argmax(dim=1)
                 result = metrics(scores, test_y)
                 measurements.append({**run_id, "condition": condition, **result})
                 if condition == "clean":
                     print(f"{dataset} {name} seed {seed} clean test accuracy: {result['accuracy']:.1%}")
-    return measurements, checks, timings
+            changes.extend({**run_id, **row} for row in prediction_changes(predictions, test_y))
+    return measurements, checks, timings, changes
 
 
 def main():
@@ -223,13 +247,16 @@ def main():
                    "datasets": args.datasets, "python": platform.python_version(),
                    "torchvision": torchvision.__version__, "cuda": torch.version.cuda,
                    "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else "CPU"}
-    measurements, checks, timings = [], [], []
+    measurements, checks, timings, changes = [], [], [], []
     for dataset in args.datasets:
-        dataset_metrics, dataset_checks, dataset_timings = run_dataset(dataset, args, device, settings)
+        dataset_metrics, dataset_checks, dataset_timings, dataset_changes = run_dataset(
+            dataset, args, device, settings)
         measurements.extend(dataset_metrics)
         checks.extend(dataset_checks)
         timings.extend(dataset_timings)
+        changes.extend(dataset_changes)
     write_rows(args.out / "metrics.csv", measurements)
+    write_rows(args.out / "prediction_changes.csv", changes)
     write_rows(args.out / "invariance.csv", checks)
     write_rows(args.out / "compute.csv", timings)
     write_json(args.out / "environment.json", environment)

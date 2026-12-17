@@ -300,6 +300,42 @@ def summarize(out):
             write_full_results(out, metadata, tests)
 
 
+def write_prediction_changes(out):
+    """Recompute paired label changes from saved weights without retraining."""
+    import torch
+    from data import load, stratified_indices, test_conditions
+    from model import SmallCNN
+    from run import LIGHTING, logits, prediction_changes, set_seed, write_rows
+
+    setup = json.loads((out / "environment.json").read_text(encoding="utf-8"))
+    size = setup["settings"]["test_size"]
+    device = torch.device("cuda" if setup["settings"]["device"] == "cuda"
+                          and torch.cuda.is_available() else "cpu")
+    torch.set_num_threads(4)
+    set_seed(setup["seeds"][0])
+    rows = []
+    for dataset in setup["datasets"]:
+        images, labels = load(dataset, train=False)
+        subset = stratified_indices(labels, size, 2026)
+        labels = labels[subset].to(device)
+        conditions = test_conditions(images[subset].float() / 255)
+        inputs = {key: conditions[key].to(device, memory_format=torch.channels_last)
+                  for key in ("clean", *LIGHTING)}
+        del conditions
+        for name, seed in product(setup["models"], setup["seeds"]):
+            checkpoint = out / dataset / f"{name}_{seed}.pt"
+            if not checkpoint.is_file():
+                raise FileNotFoundError(f"Missing {checkpoint}. Train the models with run.py first.")
+            model = SmallCNN(images.shape[1], name).to(device, memory_format=torch.channels_last)
+            model.load_state_dict(torch.load(checkpoint, map_location=device, weights_only=True))
+            model.eval()
+            predictions = {key: logits(model, x).argmax(dim=1) for key, x in inputs.items()}
+            run_id = {"dataset": dataset, "model": name, "seed": seed}
+            rows.extend({**run_id, **row} for row in prediction_changes(predictions, labels))
+    write_rows(out / "prediction_changes.csv", rows)
+    print(f"Wrote {len(rows)} paired comparisons to {out / 'prediction_changes.csv'}")
+
+
 def write_demo(out):
     """Plot the first airplane and sneaker in the run's stratified test subsets."""
     import torch
@@ -377,11 +413,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", nargs="?", type=Path, default=Path("results"),
                         help="Run folder containing metrics.csv (default: results)")
-    parser.add_argument("--examples", action="store_true", help="Rebuild the examples from the saved seed 42 weights")
+    rebuild = parser.add_mutually_exclusive_group()
+    rebuild.add_argument("--examples", action="store_true", help="Rebuild the examples from the saved seed 42 weights")
+    rebuild.add_argument("--changes", action="store_true", help="Rebuild prediction changes from saved weights")
     args = parser.parse_args()
     try:
         if args.examples:
             write_demo(args.folder)
+        elif args.changes:
+            write_prediction_changes(args.folder)
         else:
             summarize(args.folder)
     except (ValueError, KeyError, OSError) as error:
